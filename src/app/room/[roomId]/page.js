@@ -6,6 +6,7 @@ import toast, { Toaster } from 'react-hot-toast'
 import { getSocket } from '@/lib/socket'
 import CollaborativeEditor from '@/components/CollaborativeEditor'
 import ChatBox from '@/components/ChatBox'
+import WhiteBoard from '@/components/WhiteBoard'
 
 const TABS = ['Code', 'Whiteboard', 'Chat', 'AI Agent']
 
@@ -268,9 +269,7 @@ export default function RoomPage() {
             />
           )}
           {activeTab === 'Whiteboard' && (
-            <div className="h-full flex items-center justify-center text-slate-500">
-              <p>Whiteboard — coming in Step 6</p>
-            </div>
+            <WhiteBoard roomId={roomId} />
           )}
           {activeTab === 'Chat' && (
             <ChatBox
