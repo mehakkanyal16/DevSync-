@@ -4,10 +4,19 @@ import { useEffect, useState, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import toast, { Toaster } from 'react-hot-toast'
 import { getSocket } from '@/lib/socket'
-import CollaborativeEditor from '@/components/CollaborativeEditor'
+import dynamic from 'next/dynamic'
 import ChatBox from '@/components/ChatBox'
 import WhiteBoard from '@/components/WhiteBoard'
 import AiAgent from '@/components/AiAgent'
+
+const CollaborativeEditor = dynamic(
+  () => import('@/components/CollaborativeEditor'),
+  { ssr: false, loading: () => (
+    <div className="h-full flex items-center justify-center text-slate-500">
+      <p className="text-sm">Loading editor…</p>
+    </div>
+  )}
+)
 
 const TABS = ['Code', 'Whiteboard', 'Chat', 'AI Agent']
 

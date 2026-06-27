@@ -1,8 +1,14 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   transpilePackages: ['tldraw', '@tldraw/sync'],
-  webpack: (config) => {
-    config.resolve.alias['monaco-editor'] = require.resolve('@monaco-editor/react')
+  webpack: (config, { isServer }) => {
+    // Prevent monaco-editor (browser-only) from being bundled on the server
+    if (isServer) {
+      config.externals = [
+        ...(Array.isArray(config.externals) ? config.externals : []),
+        'monaco-editor',
+      ]
+    }
     return config
   },
 }
