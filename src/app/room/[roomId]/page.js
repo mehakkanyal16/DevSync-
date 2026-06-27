@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import toast, { Toaster } from 'react-hot-toast'
 import { getSocket } from '@/lib/socket'
+import CollaborativeEditor from '@/components/CollaborativeEditor'
 
 const TABS = ['Code', 'Whiteboard', 'Chat', 'AI Agent']
 
@@ -70,6 +71,7 @@ export default function RoomPage() {
   const [activeTab, setActiveTab] = useState('Code')
   const [language, setLanguage] = useState('javascript')
   const [socketReady, setSocketReady] = useState(false)
+  const [code, setCode] = useState('')
 
   useEffect(() => {
     const stored = localStorage.getItem('devsync_username')
@@ -257,9 +259,12 @@ export default function RoomPage() {
         {/* Tab content area */}
         <div className="flex-1 overflow-hidden">
           {activeTab === 'Code' && (
-            <div className="h-full flex items-center justify-center text-slate-500">
-              <p>Collaborative Editor — coming in Step 4</p>
-            </div>
+            <CollaborativeEditor
+              roomId={roomId}
+              username={username}
+              language={language}
+              onCodeChange={setCode}
+            />
           )}
           {activeTab === 'Whiteboard' && (
             <div className="h-full flex items-center justify-center text-slate-500">
