@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import toast, { Toaster } from 'react-hot-toast'
 import { getSocket } from '@/lib/socket'
 import CollaborativeEditor from '@/components/CollaborativeEditor'
+import ChatBox from '@/components/ChatBox'
 
 const TABS = ['Code', 'Whiteboard', 'Chat', 'AI Agent']
 
@@ -272,9 +273,11 @@ export default function RoomPage() {
             </div>
           )}
           {activeTab === 'Chat' && (
-            <div className="h-full flex items-center justify-center text-slate-500">
-              <p>Chat — coming in Step 5</p>
-            </div>
+            <ChatBox
+              socket={socketReady ? getSocket() : null}
+              roomId={roomId}
+              username={username}
+            />
           )}
           {activeTab === 'AI Agent' && (
             <div className="h-full flex items-center justify-center text-slate-500">
