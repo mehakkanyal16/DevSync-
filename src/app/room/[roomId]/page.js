@@ -8,6 +8,7 @@ import dynamic from 'next/dynamic'
 import ChatBox from '@/components/ChatBox'
 import WhiteBoard from '@/components/WhiteBoard'
 import AiAgent from '@/components/AiAgent'
+import VideoPanel from '@/components/VideoPanel'
 
 const CollaborativeEditor = dynamic(
   () => import('@/components/CollaborativeEditor'),
@@ -84,6 +85,7 @@ export default function RoomPage() {
   const [language, setLanguage] = useState('javascript')
   const [socketReady, setSocketReady] = useState(false)
   const [code, setCode] = useState('')
+  const [mySocketId, setMySocketId] = useState('')
 
   useEffect(() => {
     const stored = localStorage.getItem('devsync_username')
@@ -99,6 +101,7 @@ export default function RoomPage() {
 
     socket.on('connect', () => {
       setSocketReady(true)
+      setMySocketId(socket.id)
       socket.emit('join-room', { roomId, username: stored })
       toast.success('Connected to room!')
     })
@@ -292,6 +295,10 @@ export default function RoomPage() {
             <AiAgent code={code} language={language} />
           )}
         </div>
+        {/* Video strip — always visible at the bottom */}
+        {mySocketId && (
+          <VideoPanel socketId={mySocketId} clients={clients} />
+        )}
       </main>
     </div>
   )
