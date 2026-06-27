@@ -7,6 +7,7 @@ import { getSocket } from '@/lib/socket'
 import CollaborativeEditor from '@/components/CollaborativeEditor'
 import ChatBox from '@/components/ChatBox'
 import WhiteBoard from '@/components/WhiteBoard'
+import AiAgent from '@/components/AiAgent'
 
 const TABS = ['Code', 'Whiteboard', 'Chat', 'AI Agent']
 
@@ -279,9 +280,7 @@ export default function RoomPage() {
             />
           )}
           {activeTab === 'AI Agent' && (
-            <div className="h-full flex items-center justify-center text-slate-500">
-              <p>AI Agent — coming in Step 7</p>
-            </div>
+            <AiAgent code={code} language={language} />
           )}
         </div>
       </main>
