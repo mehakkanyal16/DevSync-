@@ -3,8 +3,8 @@
 import { useEffect, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import * as Y from 'yjs'
-import { WebrtcProvider } from 'y-webrtc'
 import { MonacoBinding } from 'y-monaco'
+import { getSocket } from '@/lib/socket'
 
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false })
 
@@ -17,74 +17,55 @@ function pickColor() {
   return CURSOR_COLORS[Math.floor(Math.random() * CURSOR_COLORS.length)]
 }
 
-function injectCursorStyles(awareness) {
-  const existing = document.getElementById('yjs-cursor-styles')
-  if (existing) existing.remove()
-
-  const rules = []
-  awareness.getStates().forEach((state, clientId) => {
-    if (clientId === awareness.clientID) return
-    const user = state.user
-    if (!user) return
-
-    rules.push(`
-      .yRemoteSelection-${clientId} {
-        background-color: ${user.color}40;
-      }
-      .yRemoteSelectionHead-${clientId} {
-        position: absolute;
-        border-left: 2px solid ${user.color};
-        height: 100%;
-        box-sizing: border-box;
-      }
-      .yRemoteSelectionHead-${clientId}::after {
-        content: "${user.name}";
-        background: ${user.color};
-        color: #fff;
-        padding: 1px 6px;
-        border-radius: 3px;
-        font-size: 11px;
-        font-weight: 600;
-        white-space: nowrap;
-        position: absolute;
-        top: -18px;
-        left: 0;
-        pointer-events: none;
-        z-index: 100;
-      }
-    `)
-  })
-
-  const style = document.createElement('style')
-  style.id = 'yjs-cursor-styles'
-  style.textContent = rules.join('\n')
-  document.head.appendChild(style)
-}
-
 export default function CollaborativeEditor({ roomId, username, language, onCodeChange }) {
   const editorRef = useRef(null)
   const monacoRef = useRef(null)
-  const providerRef = useRef(null)
   const docRef = useRef(null)
   const bindingRef = useRef(null)
 
-  // When language prop changes, update Monaco model language
+  // Language change handler
   useEffect(() => {
     if (editorRef.current && monacoRef.current) {
-      monacoRef.current.editor.setModelLanguage(
-        editorRef.current.getModel(),
-        language
-      )
+      monacoRef.current.editor.setModelLanguage(editorRef.current.getModel(), language)
     }
   }, [language])
 
-  // Cleanup Yjs on unmount
+  // Socket listeners live in their own effect so React Strict Mode's
+  // mount→cleanup→remount cycle re-registers them correctly each time.
+  // docRef lets the handlers always reach the current Y.Doc.
+  useEffect(() => {
+    const socket = getSocket()
+
+    const onYjsUpdate = ({ update }) => {
+      if (docRef.current) {
+        Y.applyUpdate(docRef.current, new Uint8Array(update), 'socket-io')
+      }
+    }
+
+    const onYjsSync = ({ update }) => {
+      if (update && docRef.current) {
+        Y.applyUpdate(docRef.current, new Uint8Array(update), 'socket-io')
+      }
+    }
+
+    socket.on('yjs-update', onYjsUpdate)
+    socket.on('yjs-sync', onYjsSync)
+
+    // Ask for the room's accumulated state (for late joiners)
+    socket.emit('yjs-sync-request', { roomId })
+
+    return () => {
+      // Remove only the specific handlers we added — not all yjs-update listeners
+      socket.off('yjs-update', onYjsUpdate)
+      socket.off('yjs-sync', onYjsSync)
+    }
+  }, [roomId])
+
+  // Unmount cleanup for Yjs/Monaco
   useEffect(() => {
     return () => {
       bindingRef.current?.destroy()
-      providerRef.current?.destroy()
       docRef.current?.destroy()
-      document.getElementById('yjs-cursor-styles')?.remove()
     }
   }, [])
 
@@ -92,53 +73,50 @@ export default function CollaborativeEditor({ roomId, username, language, onCode
     editorRef.current = editor
     monacoRef.current = monaco
 
-    // 1. Create the shared Yjs document
     const doc = new Y.Doc()
     docRef.current = doc
 
-    // 2. Connect peers via WebRTC using the roomId as the shared channel name
-    const provider = new WebrtcProvider(roomId, doc, {
-      signaling: ['wss://signaling.yjs.dev'],
-      peerOpts: {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' },
-          {
-            urls: 'turn:relay.metered.ca:80',
-            username: 'openrelayproject',
-            credential: 'openrelayproject',
-          },
-          {
-            urls: 'turn:relay.metered.ca:443',
-            username: 'openrelayproject',
-            credential: 'openrelayproject',
-          },
-        ],
-      },
-    })
-    providerRef.current = provider
-
-    // 3. Announce this user's name + cursor color to all peers
-    provider.awareness.setLocalStateField('user', {
-      name: username,
-      color: pickColor(),
-    })
-
-    // 4. Bind the shared Yjs text to Monaco's model
     const yText = doc.getText('monaco')
-    const binding = new MonacoBinding(
-      yText,
-      editor.getModel(),
-      new Set([editor]),
-      provider.awareness
-    )
-    bindingRef.current = binding
+    bindingRef.current = new MonacoBinding(yText, editor.getModel(), new Set([editor]))
 
-    // 5. Inject cursor label CSS for every remote peer
-    injectCursorStyles(provider.awareness)
-    provider.awareness.on('change', () => injectCursorStyles(provider.awareness))
+    const socket = getSocket()
+    const color = pickColor()
 
-    // 6. Lift code value up to the room page (for AI Agent)
+    // Forward every locally-generated Yjs update to the server
+    doc.on('update', (update, origin) => {
+      if (origin === 'socket-io') return
+      socket.emit('yjs-update', { roomId, update: Array.from(update) })
+    })
+
+    // Cursor broadcasting
+    editor.onDidChangeCursorPosition(() => {
+      const pos = editor.getPosition()
+      socket.emit('cursor-move', { roomId, username, color, line: pos.lineNumber, col: pos.column })
+    })
+
+    // Remote cursors via decorations
+    const remoteDecorations = {}
+
+    socket.on('cursor-move', ({ username: peer, color: peerColor, line, col }) => {
+      if (peer === username) return
+      const key = `cursor-${peer}`
+      remoteDecorations[key] = editor.deltaDecorations(remoteDecorations[key] || [], [{
+        range: new monaco.Range(line, col, line, col),
+        options: {
+          stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+          overviewRuler: { color: peerColor, position: monaco.editor.OverviewRulerLane.Right },
+        },
+      }])
+    })
+
+    socket.on('cursor-leave', ({ username: peer }) => {
+      const key = `cursor-${peer}`
+      if (remoteDecorations[key]) {
+        editor.deltaDecorations(remoteDecorations[key], [])
+        delete remoteDecorations[key]
+      }
+    })
+
     editor.onDidChangeModelContent(() => {
       if (onCodeChange) onCodeChange(editor.getValue())
     })
