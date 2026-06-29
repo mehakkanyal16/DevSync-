@@ -11,6 +11,15 @@ const JUDGE0_LANG = {
 
 const JUDGE0_URL = 'https://ce.judge0.com/submissions?wait=true'
 
+// Judge0 always runs `java Main`, so the entry class must be named Main.
+// Find whichever class contains `public static void main` and rename it.
+function prepareJavaCode(code) {
+  const match = code.match(/class\s+(\w+)[^{]*\{[\s\S]*?public\s+static\s+void\s+main/)
+  if (!match || match[1] === 'Main') return code
+  const className = match[1]
+  return code.replace(new RegExp(`\\b${className}\\b`, 'g'), 'Main')
+}
+
 export async function POST(request) {
   const { language, code, stdin } = await request.json()
 
@@ -19,12 +28,14 @@ export async function POST(request) {
     return Response.json({ run: { stdout: '', stderr: `Unsupported language: ${language}` } })
   }
 
+  const sourceCode = language === 'java' ? prepareJavaCode(code) : code
+
   const res = await fetch(JUDGE0_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       language_id: languageId,
-      source_code: code,
+      source_code: sourceCode,
       stdin: stdin ?? '',
     }),
   })
