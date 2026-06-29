@@ -2,6 +2,7 @@ const { createServer } = require('http')
 const { parse } = require('url')
 const next = require('next')
 const { Server } = require('socket.io')
+const Y = require('yjs')
 
 const dev = process.env.NODE_ENV !== 'production'
 const app = next({ dev })
@@ -20,15 +21,14 @@ app.prepare().then(() => {
     },
   })
 
-  // Map: socketId → { username, roomId }
   const socketUserMap = {}
+  const roomYjsState = {}
 
   io.on('connection', (socket) => {
     socket.on('join-room', ({ roomId, username }) => {
       socket.join(roomId)
       socketUserMap[socket.id] = { username, roomId }
 
-      // Build the current user list for this room
       const roomSockets = io.sockets.adapter.rooms.get(roomId) || new Set()
       const users = [...roomSockets].map((id) => ({
         socketId: id,
@@ -42,9 +42,58 @@ app.prepare().then(() => {
       io.to(roomId).emit('chat-message', { username, message, timestamp })
     })
 
+    socket.on('code-output', ({ roomId, output, runner }) => {
+      socket.to(roomId).emit('code-output', { output, runner })
+    })
+
+    // WebRTC signaling — relay offer/answer/ICE between specific peers
+    socket.on('webrtc-offer', ({ to, offer }) => {
+      io.to(to).emit('webrtc-offer', { from: socket.id, offer })
+    })
+
+    socket.on('webrtc-answer', ({ to, answer }) => {
+      io.to(to).emit('webrtc-answer', { from: socket.id, answer })
+    })
+
+    socket.on('webrtc-ice-candidate', ({ to, candidate }) => {
+      io.to(to).emit('webrtc-ice-candidate', { from: socket.id, candidate })
+    })
+
+    // New user signals they're ready for video — tell them who's already in the room
+    socket.on('video-ready', ({ roomId }) => {
+      socket.to(roomId).emit('video-user-joined', { socketId: socket.id })
+    })
+
+    socket.on('cursor-move', ({ roomId, username, color, line, col }) => {
+      socket.to(roomId).emit('cursor-move', { username, color, line, col })
+    })
+
+    socket.on('cursor-leave', ({ roomId, username }) => {
+      socket.to(roomId).emit('cursor-leave', { username })
+    })
+
+    socket.on('yjs-update', ({ roomId, update }) => {
+      const updateBuf = Buffer.from(update)
+      if (roomYjsState[roomId]) {
+        roomYjsState[roomId] = Buffer.from(Y.mergeUpdates([roomYjsState[roomId], updateBuf]))
+      } else {
+        roomYjsState[roomId] = updateBuf
+      }
+      socket.to(roomId).emit('yjs-update', { update })
+    })
+
+    socket.on('yjs-sync-request', ({ roomId }) => {
+      if (roomYjsState[roomId]) {
+        socket.emit('yjs-sync', { update: Array.from(roomYjsState[roomId]) })
+      }
+    })
+
     socket.on('leave-room', ({ roomId }) => {
+      const leaving = socketUserMap[socket.id]
       socket.leave(roomId)
       delete socketUserMap[socket.id]
+
+      if (leaving) socket.to(roomId).emit('cursor-leave', { username: leaving.username })
 
       const roomSockets = io.sockets.adapter.rooms.get(roomId) || new Set()
       const users = [...roomSockets].map((id) => ({
