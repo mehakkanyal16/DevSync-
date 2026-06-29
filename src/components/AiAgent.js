@@ -23,8 +23,7 @@ function formatResponse(text) {
   )
 }
 
-export default function AiAgent({ code, language }) {
-  const [messages, setMessages] = useState([])
+export default function AiAgent({ code, language, messages, setMessages }) {
   const [input, setInput] = useState('')
   const [useCode, setUseCode] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -84,7 +83,7 @@ export default function AiAgent({ code, language }) {
         </svg>
         <span className="text-sm font-semibold text-slate-300">AI Agent</span>
         <span className="ml-1 text-[10px] bg-indigo-600/20 text-indigo-400 border border-indigo-600/30 px-2 py-0.5 rounded-full font-medium">
-          Gemini 2.0 Flash
+          Gemini 3.1 Flash Lite
         </span>
 
         {/* Use current code toggle */}

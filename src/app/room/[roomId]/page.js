@@ -97,6 +97,7 @@ export default function RoomPage() {
   const [isRunning, setIsRunning] = useState(false)
   const [messages, setMessages] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
+  const [aiMessages, setAiMessages] = useState([])
 
   const activeTabRef = useRef('Code')
 
@@ -483,7 +484,7 @@ export default function RoomPage() {
               />
             )}
             {activeTab === 'AI Agent' && (
-              <AiAgent code={code} language={language} />
+              <AiAgent code={code} language={language} messages={aiMessages} setMessages={setAiMessages} />
             )}
           </ErrorBoundary>
         </div>
