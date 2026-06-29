@@ -28,9 +28,9 @@ export default function HomePage() {
     const validName = validateUsername()
     if (!validName) return
 
-    setLoading(true)
     const newRoomId = uuidv4()
     localStorage.setItem('devsync_username', validName)
+    setLoading(true)
     toast.success('Room created! Joining...')
     router.push(`/room/${newRoomId}`)
   }
@@ -45,13 +45,22 @@ export default function HomePage() {
       return
     }
 
-    setLoading(true)
     localStorage.setItem('devsync_username', validName)
+    setLoading(true)
     toast.success('Joining room...')
     router.push(`/room/${trimmedRoom}`)
   }
 
-  function handleKeyDown(e) {
+  // Enter on username: create room if no room ID typed, join if room ID is present
+  function handleUsernameKeyDown(e) {
+    if (e.key === 'Enter') {
+      if (roomId.trim()) handleJoinRoom()
+      else handleCreateRoom()
+    }
+  }
+
+  // Enter on room ID field always joins
+  function handleRoomKeyDown(e) {
     if (e.key === 'Enter') handleJoinRoom()
   }
 
@@ -104,7 +113,7 @@ export default function HomePage() {
               placeholder="e.g. Mehak"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              onKeyDown={handleKeyDown}
+              onKeyDown={handleUsernameKeyDown}
               maxLength={30}
               className="w-full bg-[#0f1117] border border-[#2d3148] rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition"
             />
@@ -136,7 +145,7 @@ export default function HomePage() {
               placeholder="Paste room ID here"
               value={roomId}
               onChange={(e) => setRoomId(e.target.value)}
-              onKeyDown={handleKeyDown}
+              onKeyDown={handleRoomKeyDown}
               className="w-full bg-[#0f1117] border border-[#2d3148] rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition"
             />
           </div>
