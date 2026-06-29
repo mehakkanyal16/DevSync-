@@ -1,18 +1,15 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { getSocket } from '@/lib/socket'
 
-const MAX_RETRIES = 3
-const RETRY_DELAY = 3000
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+]
 
 function getInitials(name = '') {
-  return name
-    .trim()
-    .split(' ')
-    .map((w) => w[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2)
+  return name.trim().split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2)
 }
 
 function VideoTile({ stream, username, muted, isLocal }) {
@@ -41,8 +38,6 @@ function VideoTile({ stream, username, muted, isLocal }) {
           </div>
         </div>
       )}
-
-      {/* Name tag */}
       <div className="absolute bottom-1 left-1 right-1 flex items-center justify-between">
         <span className="text-[10px] text-white bg-black/50 px-1.5 py-0.5 rounded truncate max-w-[80px]">
           {isLocal ? 'You' : username}
@@ -59,167 +54,199 @@ function VideoTile({ stream, username, muted, isLocal }) {
   )
 }
 
-export default function VideoPanel({ socketId, clients }) {
+export default function VideoPanel({ socketId, roomId, clients }) {
   const [localStream, setLocalStream] = useState(null)
-  const [peers, setPeers] = useState({})   // socketId → { stream, username, call }
+  const [remoteStreams, setRemoteStreams] = useState({})
   const [muted, setMuted] = useState(false)
   const [hidden, setHidden] = useState(false)
   const [mediaError, setMediaError] = useState(null)
 
-  const peerRef = useRef(null)
-  const retriesRef = useRef(0)
-
-  // Map socketId → username from clients list
+  const localStreamRef = useRef(null)
+  const pcsRef = useRef({})
   const usernameMap = useRef({})
+
   useEffect(() => {
     clients.forEach((c) => { usernameMap.current[c.socketId] = c.username })
   }, [clients])
 
-  // ── Init PeerJS + getUserMedia ──
-  useEffect(() => {
-    if (!socketId) return
+  function createPC(remoteSocketId) {
+    if (pcsRef.current[remoteSocketId]) return pcsRef.current[remoteSocketId]
 
-    let peer = null
-    let stream = null
+    const socket = getSocket()
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
+    pcsRef.current[remoteSocketId] = pc
 
-    async function init() {
-      // 1. Get local camera/mic
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
-        setLocalStream(stream)
-        setMediaError(null)
-      } catch (err) {
-        setMediaError('Camera/mic access denied. Video disabled.')
-        stream = null
-      }
-
-      // 2. Create PeerJS instance using socket.id as peerId
-      const { Peer } = await import('peerjs')
-      peer = new Peer(socketId, {
-        host: '0.peerjs.com',
-        port: 443,
-        secure: true,
-      })
-      peerRef.current = peer
-
-      // 3. Answer incoming calls
-      peer.on('call', (call) => {
-        call.answer(stream || undefined)
-        call.on('stream', (remoteStream) => {
-          const remoteId = call.peer
-          setPeers((prev) => ({
-            ...prev,
-            [remoteId]: { stream: remoteStream, username: usernameMap.current[remoteId] || 'Peer', call },
-          }))
-        })
-        call.on('close', () => {
-          setPeers((prev) => {
-            const next = { ...prev }
-            delete next[call.peer]
-            return next
-          })
-        })
-      })
-
-      peer.on('error', (err) => {
-        if (retriesRef.current < MAX_RETRIES) {
-          retriesRef.current++
-          setTimeout(init, RETRY_DELAY)
-        } else {
-          setMediaError(`PeerJS error: ${err.type}`)
-        }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((track) => {
+        pc.addTrack(track, localStreamRef.current)
       })
     }
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate) {
+        socket.emit('webrtc-ice-candidate', { to: remoteSocketId, candidate: e.candidate })
+      }
+    }
+
+    pc.ontrack = (e) => {
+      const [remoteStream] = e.streams
+      if (remoteStream) {
+        setRemoteStreams((prev) => ({ ...prev, [remoteSocketId]: remoteStream }))
+      }
+    }
+
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed') {
+        pc.close()
+        delete pcsRef.current[remoteSocketId]
+        setRemoteStreams((prev) => { const n = { ...prev }; delete n[remoteSocketId]; return n })
+      }
+    }
+
+    return pc
+  }
+
+  useEffect(() => {
+    if (!socketId || !roomId) return
+
+    let destroyed = false
+    const socket = getSocket()
+
+    async function init() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        })
+        if (destroyed) { stream.getTracks().forEach((t) => t.stop()); return }
+        localStreamRef.current = stream
+        setLocalStream(stream)
+        setMediaError(null)
+      } catch {
+        setMediaError('Camera/mic access denied. Video disabled.')
+      }
+
+      if (destroyed) return
+      socket.emit('video-ready', { roomId })
+    }
+
+    // A new user joined and is ready for video — we (the existing user) create the offer
+    async function onVideoUserJoined({ socketId: remoteId }) {
+      if (destroyed || remoteId === socketId) return
+      const pc = createPC(remoteId)
+      try {
+        const offer = await pc.createOffer()
+        await pc.setLocalDescription(offer)
+        socket.emit('webrtc-offer', { to: remoteId, offer })
+      } catch (err) {
+        console.warn('[WebRTC] offer error', err)
+      }
+    }
+
+    // We received an offer — create answer
+    async function onOffer({ from, offer }) {
+      if (destroyed) return
+      const pc = createPC(from)
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(offer))
+        const answer = await pc.createAnswer()
+        await pc.setLocalDescription(answer)
+        socket.emit('webrtc-answer', { to: from, answer })
+      } catch (err) {
+        console.warn('[WebRTC] answer error', err)
+      }
+    }
+
+    // We received an answer to our offer
+    async function onAnswer({ from, answer }) {
+      if (destroyed) return
+      const pc = pcsRef.current[from]
+      if (pc) {
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(answer))
+        } catch (err) {
+          console.warn('[WebRTC] setRemoteDescription error', err)
+        }
+      }
+    }
+
+    // ICE candidate exchange
+    async function onIceCandidate({ from, candidate }) {
+      if (destroyed) return
+      const pc = pcsRef.current[from]
+      if (pc) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate))
+        } catch (err) {
+          console.warn('[WebRTC] addIceCandidate error', err)
+        }
+      }
+    }
+
+    socket.on('video-user-joined', onVideoUserJoined)
+    socket.on('webrtc-offer', onOffer)
+    socket.on('webrtc-answer', onAnswer)
+    socket.on('webrtc-ice-candidate', onIceCandidate)
 
     init()
 
     return () => {
-      peerRef.current?.destroy()
-      stream?.getTracks().forEach((t) => t.stop())
+      destroyed = true
+      socket.off('video-user-joined', onVideoUserJoined)
+      socket.off('webrtc-offer', onOffer)
+      socket.off('webrtc-answer', onAnswer)
+      socket.off('webrtc-ice-candidate', onIceCandidate)
+      Object.values(pcsRef.current).forEach((pc) => pc.close())
+      pcsRef.current = {}
+      localStreamRef.current?.getTracks().forEach((t) => t.stop())
+      localStreamRef.current = null
     }
-  }, [socketId])
+  }, [socketId, roomId])
 
-  // ── Call new peers when clients list updates ──
+  // Clean up peer connections for users who left
   useEffect(() => {
-    const peer = peerRef.current
-    const stream = localStream
-
-    if (!peer || !peer.id) return
-
-    clients.forEach((client) => {
-      if (client.socketId === socketId) return        // skip self
-      if (peers[client.socketId]) return              // already connected
-
-      const call = peer.call(client.socketId, stream || new MediaStream())
-      if (!call) return
-
-      call.on('stream', (remoteStream) => {
-        setPeers((prev) => ({
-          ...prev,
-          [client.socketId]: { stream: remoteStream, username: client.username, call },
-        }))
-      })
-      call.on('close', () => {
-        setPeers((prev) => {
-          const next = { ...prev }
-          delete next[client.socketId]
-          return next
-        })
-      })
-    })
-
-    // Clean up peers who left the room
-    Object.keys(peers).forEach((id) => {
-      const stillHere = clients.some((c) => c.socketId === id)
-      if (!stillHere) {
-        peers[id]?.call?.close()
-        setPeers((prev) => {
-          const next = { ...prev }
-          delete next[id]
-          return next
-        })
+    const currentIds = new Set(clients.map((c) => c.socketId))
+    Object.keys(pcsRef.current).forEach((id) => {
+      if (!currentIds.has(id)) {
+        pcsRef.current[id].close()
+        delete pcsRef.current[id]
+        setRemoteStreams((prev) => { const n = { ...prev }; delete n[id]; return n })
       }
     })
-  }, [clients, localStream, socketId])
+  }, [clients])
 
   function toggleMute() {
-    if (!localStream) return
-    localStream.getAudioTracks().forEach((t) => { t.enabled = !t.enabled })
+    if (!localStreamRef.current) return
+    localStreamRef.current.getAudioTracks().forEach((t) => { t.enabled = !t.enabled })
     setMuted((m) => !m)
   }
 
   function toggleVideo() {
-    if (!localStream) return
-    localStream.getVideoTracks().forEach((t) => { t.enabled = !t.enabled })
+    if (!localStreamRef.current) return
+    localStreamRef.current.getVideoTracks().forEach((t) => { t.enabled = !t.enabled })
     setHidden((h) => !h)
   }
 
-  const remoteEntries = Object.entries(peers)
-
   return (
     <div className="flex-shrink-0 border-t border-[#2d3148] bg-[#13151f] px-4 py-2 flex items-center gap-3">
+      <VideoTile stream={localStream} username="You" muted={muted} isLocal />
 
-      {/* Local tile */}
-      <VideoTile
-        stream={localStream}
-        username="You"
-        muted={muted}
-        isLocal
-      />
-
-      {/* Remote tiles */}
-      {remoteEntries.map(([id, { stream, username }]) => (
-        <VideoTile key={id} stream={stream} username={username} muted={false} isLocal={false} />
+      {Object.entries(remoteStreams).map(([id, stream]) => (
+        <VideoTile
+          key={id}
+          stream={stream}
+          username={usernameMap.current[id] || 'Peer'}
+          muted={false}
+          isLocal={false}
+        />
       ))}
 
-      {/* Error banner */}
       {mediaError && (
         <span className="text-xs text-amber-400 bg-amber-400/10 border border-amber-400/20 px-2 py-1 rounded-lg">
           {mediaError}
         </span>
       )}
 
-      {/* Controls */}
       <div className="ml-auto flex items-center gap-2">
         <button
           onClick={toggleMute}
