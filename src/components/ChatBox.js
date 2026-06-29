@@ -27,22 +27,10 @@ function formatTime(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-export default function ChatBox({ socket, roomId, username }) {
-  const [messages, setMessages] = useState([])
+export default function ChatBox({ socket, roomId, username, messages }) {
   const [input, setInput] = useState('')
   const bottomRef = useRef(null)
   const inputRef = useRef(null)
-
-  useEffect(() => {
-    if (!socket) return
-
-    function onMessage(msg) {
-      setMessages((prev) => [...prev, msg])
-    }
-
-    socket.on('chat-message', onMessage)
-    return () => socket.off('chat-message', onMessage)
-  }, [socket])
 
   // Auto-scroll to bottom whenever messages grow
   useEffect(() => {

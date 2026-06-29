@@ -92,6 +92,13 @@ export default function RoomPage() {
   const [mySocketId, setMySocketId] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [connecting, setConnecting] = useState(true)
+  const [input, setInput] = useState('')
+  const [output, setOutput] = useState('')
+  const [isRunning, setIsRunning] = useState(false)
+  const [messages, setMessages] = useState([])
+  const [unreadCount, setUnreadCount] = useState(0)
+
+  const activeTabRef = useRef('Code')
 
   const prevClientsRef = useRef([])
 
@@ -145,14 +152,56 @@ export default function RoomPage() {
       toast.error('Connection failed — retrying…')
     })
 
+    socket.on('code-output', ({ output, runner }) => {
+      setOutput(output)
+      toast(`Output from ${runner}`, { icon: '▶' })
+    })
+
+    socket.on('chat-message', (msg) => {
+      setMessages((prev) => [...prev, msg])
+      if (activeTabRef.current !== 'Chat') {
+        setUnreadCount((n) => n + 1)
+        toast(`${msg.username}: ${msg.message.slice(0, 40)}${msg.message.length > 40 ? '…' : ''}`, { icon: '💬' })
+      }
+    })
+
     return () => {
       socket.emit('leave-room', { roomId })
       socket.off('connect')
       socket.off('room-users')
       socket.off('connect_error')
+      socket.off('code-output')
+      socket.off('chat-message')
       socket.disconnect()
     }
   }, [roomId, router])
+
+  const runCode = useCallback(async () => {
+    if (!code.trim()) { toast.error('Nothing to run'); return }
+    setIsRunning(true)
+    setOutput('')
+    try {
+      const res = await fetch('/api/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language, code, stdin: input }),
+      })
+      const data = await res.json()
+      const result = data.run
+      const output = result.stdout || result.stderr || 'No output'
+      if (result.stdout) toast.success('Ran successfully')
+      else toast.error('Check output for errors')
+      setOutput(output)
+      // Broadcast output to all other users in the room
+      const socket = getSocket()
+      socket.emit('code-output', { roomId, output, runner: username })
+    } catch {
+      setOutput('Error: could not execute code')
+      toast.error('Execution failed')
+    } finally {
+      setIsRunning(false)
+    }
+  }, [code, language, input, roomId, username])
 
   const handleLeave = useCallback(() => {
     const socket = getSocket()
@@ -168,7 +217,9 @@ export default function RoomPage() {
 
   const switchTab = (tab) => {
     setActiveTab(tab)
-    setSidebarOpen(false) // close mobile sidebar on tab switch
+    activeTabRef.current = tab
+    setSidebarOpen(false)
+    if (tab === 'Chat') setUnreadCount(0)
   }
 
   // ── Full-screen connection loader ──
@@ -273,6 +324,11 @@ export default function RoomPage() {
           >
             {TAB_ICONS[tab]}
             {tab}
+            {tab === 'Chat' && unreadCount > 0 && (
+              <span className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </button>
         ))}
       </nav>
@@ -352,12 +408,70 @@ export default function RoomPage() {
         <div className="flex-1 overflow-hidden">
           <ErrorBoundary>
             {activeTab === 'Code' && (
-              <CollaborativeEditor
-                roomId={roomId}
-                username={username}
-                language={language}
-                onCodeChange={setCode}
-              />
+              <div className="h-full flex flex-col">
+                <div className="flex-1 overflow-hidden min-h-0">
+                  <CollaborativeEditor
+                    roomId={roomId}
+                    username={username}
+                    language={language}
+                    onCodeChange={setCode}
+                  />
+                </div>
+
+                {/* Terminal panel */}
+                <div className="h-52 flex-shrink-0 border-t border-[#2d3148] bg-[#0d0f18] flex flex-col">
+                  <div className="flex items-center justify-between px-4 py-2 border-b border-[#2d3148] flex-shrink-0">
+                    <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-500">Terminal</span>
+                    <button
+                      onClick={runCode}
+                      disabled={isRunning}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg transition"
+                    >
+                      {isRunning ? (
+                        <>
+                          <svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
+                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                          </svg>
+                          Running…
+                        </>
+                      ) : (
+                        <>
+                          <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M8 5v14l11-7z" />
+                          </svg>
+                          Run
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-1 overflow-hidden">
+                    {/* Stdin */}
+                    <div className="flex flex-col w-1/3 border-r border-[#2d3148]">
+                      <span className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 border-b border-[#2d3148] flex-shrink-0">
+                        Stdin
+                      </span>
+                      <textarea
+                        value={input}
+                        onChange={(e) => setInput(e.target.value)}
+                        placeholder="Enter input..."
+                        className="flex-1 bg-transparent text-slate-300 text-xs font-mono px-3 py-2 resize-none focus:outline-none placeholder:text-slate-600"
+                      />
+                    </div>
+
+                    {/* Output */}
+                    <div className="flex flex-col flex-1">
+                      <span className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 border-b border-[#2d3148] flex-shrink-0">
+                        Output
+                      </span>
+                      <pre className="flex-1 overflow-auto text-xs font-mono px-3 py-2 text-slate-300 whitespace-pre-wrap break-words">
+                        {output || <span className="text-slate-600">Output will appear here…</span>}
+                      </pre>
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
             {activeTab === 'Whiteboard' && <WhiteBoard roomId={roomId} />}
             {activeTab === 'Chat' && (
@@ -365,6 +479,7 @@ export default function RoomPage() {
                 socket={socketReady ? getSocket() : null}
                 roomId={roomId}
                 username={username}
+                messages={messages}
               />
             )}
             {activeTab === 'AI Agent' && (
@@ -376,7 +491,7 @@ export default function RoomPage() {
         {/* Video strip */}
         {mySocketId && (
           <ErrorBoundary>
-            <VideoPanel socketId={mySocketId} clients={clients} />
+            <VideoPanel socketId={mySocketId} clients={clients} roomId={roomId} />
           </ErrorBoundary>
         )}
       </main>
