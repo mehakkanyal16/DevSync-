@@ -12,8 +12,21 @@ function getInitials(name = '') {
   return name.trim().split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2)
 }
 
-function VideoTile({ stream, username, muted, isLocal }) {
+// Same hex family/hash as the sidebar's participant avatars, so a given
+// socketId reads as the same color everywhere in the room.
+const TILE_COLORS = [
+  '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e',
+  '#f59e0b', '#14b8a6', '#06b6d4', '#10b981',
+]
+
+function colorForSocket(socketId = '') {
+  const code = socketId.charCodeAt(0) + socketId.charCodeAt(1)
+  return TILE_COLORS[code % TILE_COLORS.length]
+}
+
+function VideoTile({ stream, username, isLocal, micOn, cameraOn, borderColor }) {
   const videoRef = useRef(null)
+  const showVideo = stream && (isLocal ? cameraOn : true)
 
   useEffect(() => {
     if (videoRef.current && stream) {
@@ -22,34 +35,49 @@ function VideoTile({ stream, username, muted, isLocal }) {
   }, [stream])
 
   return (
-    <div className="relative flex-shrink-0 w-36 h-24 rounded-xl overflow-hidden bg-[#1a1d2e] border border-[#2d3148]">
-      {stream ? (
+    <div
+      className="relative flex-shrink-0 w-40 lg:w-full aspect-video rounded-lg overflow-hidden bg-[#0d0e18]"
+      style={{ border: `2px solid ${borderColor}` }}
+    >
+      {showVideo ? (
         <video
           ref={videoRef}
           autoPlay
           playsInline
-          muted={isLocal || muted}
+          muted={isLocal || !micOn}
           className="w-full h-full object-cover"
         />
       ) : (
         <div className="w-full h-full flex items-center justify-center">
-          <div className="w-10 h-10 rounded-full bg-indigo-600 flex items-center justify-center text-white text-sm font-bold">
+          <div
+            className="w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-bold"
+            style={{ backgroundColor: borderColor }}
+          >
             {getInitials(username)}
           </div>
         </div>
       )}
-      <div className="absolute bottom-1 left-1 right-1 flex items-center justify-between">
-        <span className="text-[10px] text-white bg-black/50 px-1.5 py-0.5 rounded truncate max-w-[80px]">
-          {isLocal ? 'You' : username}
-        </span>
-        {isLocal && muted && (
-          <span className="w-4 h-4 rounded-full bg-rose-500/80 flex items-center justify-center">
-            <svg className="w-2.5 h-2.5 text-white" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M19 11a7 7 0 01-14 0H3a9 9 0 008 8.94V21H9v2h6v-2h-2v-1.06A9 9 0 0021 11h-2z"/>
-            </svg>
-          </span>
+
+      <span className="absolute bottom-1.5 left-1.5 text-[10px] font-medium text-white bg-black/60 px-1.5 py-0.5 rounded truncate max-w-[70%]">
+        {isLocal ? 'You' : username}
+      </span>
+
+      <span
+        className={`absolute top-1.5 right-1.5 w-[18px] h-[18px] rounded-full flex items-center justify-center border ${
+          micOn ? 'bg-emerald-400/20 border-emerald-400/50' : 'bg-rose-500/20 border-rose-500/50'
+        }`}
+      >
+        {micOn ? (
+          <svg className="w-2.5 h-2.5 text-emerald-400" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M12 1a4 4 0 00-4 4v6a4 4 0 008 0V5a4 4 0 00-4-4zm-1 16.94V21H9v2h6v-2h-2v-3.06A9 9 0 0021 11h-2a7 7 0 01-14 0H3a9 9 0 008 8.94z"/>
+          </svg>
+        ) : (
+          <svg className="w-2.5 h-2.5 text-rose-400" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M19 11a7 7 0 01-14 0H3a9 9 0 008 8.94V21H9v2h6v-2h-2v-1.06A9 9 0 0021 11h-2zM12 1a4 4 0 00-4 4v6a4 4 0 008 0V5a4 4 0 00-4-4z"/>
+            <line x1="1" y1="1" x2="23" y2="23" stroke="currentColor" strokeWidth="2"/>
+          </svg>
         )}
-      </div>
+      </span>
     </div>
   )
 }
@@ -60,6 +88,7 @@ export default function VideoPanel({ socketId, roomId, clients }) {
   const [muted, setMuted] = useState(false)
   const [hidden, setHidden] = useState(false)
   const [mediaError, setMediaError] = useState(null)
+  const [collapsed, setCollapsed] = useState(false)
 
   const localStreamRef = useRef(null)
   const pcsRef = useRef({})
@@ -227,32 +256,94 @@ export default function VideoPanel({ socketId, roomId, clients }) {
     setHidden((h) => !h)
   }
 
-  return (
-    <div className="flex-shrink-0 border-t border-[#2d3148] bg-[#13151f] px-4 py-2 flex items-center gap-3">
-      <VideoTile stream={localStream} username="You" muted={muted} isLocal />
+  const activeCount = 1 + Object.keys(remoteStreams).length
 
-      {Object.entries(remoteStreams).map(([id, stream]) => (
+  if (collapsed) {
+    return (
+      <div className="flex-shrink-0 lg:h-full lg:w-11 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0c0d16] flex items-center justify-center px-3 py-2 lg:px-0 lg:py-4">
+        <button
+          onClick={() => setCollapsed(false)}
+          title="Show video"
+          className="flex items-center gap-2 lg:flex-col lg:gap-2.5 text-[#7879a0] hover:text-[#e8e9f5] transition"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.069A1 1 0 0121 8.845v6.31a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+          </svg>
+          <span className="text-xs font-medium lg:hidden">Show video ({activeCount})</span>
+          <span
+            className="hidden lg:block text-[10px] font-medium tracking-wider"
+            style={{ writingMode: 'vertical-rl' }}
+          >
+            Video · {activeCount}
+          </span>
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex-shrink-0 lg:flex-shrink lg:w-64 lg:h-full lg:overflow-y-auto border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0c0d16] px-4 py-2.5 lg:px-3.5 lg:py-3.5 flex items-center lg:flex-col lg:items-stretch gap-3">
+
+      {/* Desktop header — hidden on the mobile strip */}
+      <div className="hidden lg:flex items-center justify-between">
+        <span className="text-[10px] font-semibold uppercase tracking-widest text-[#6b7280]">Live Video</span>
+        <div className="flex items-center gap-2.5">
+          <span className="flex items-center gap-1.5 text-[10px] font-medium text-emerald-400">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,.8)]" />
+            {activeCount} active
+          </span>
+          <button
+            onClick={() => setCollapsed(true)}
+            title="Hide video panel"
+            className="text-[#7879a0] hover:text-[#e8e9f5] transition"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2.5 overflow-x-auto lg:flex-col lg:items-stretch lg:overflow-x-visible lg:overflow-y-auto lg:gap-2.5">
         <VideoTile
-          key={id}
-          stream={stream}
-          username={usernameMap.current[id] || 'Peer'}
-          muted={false}
-          isLocal={false}
+          stream={localStream}
+          username="You"
+          isLocal
+          micOn={!muted}
+          cameraOn={!hidden}
+          borderColor="#6366f1"
         />
-      ))}
+
+        {Object.entries(remoteStreams).map(([id, stream]) => (
+          <VideoTile
+            key={id}
+            stream={stream}
+            username={usernameMap.current[id] || 'Peer'}
+            isLocal={false}
+            micOn
+            cameraOn
+            borderColor={colorForSocket(id)}
+          />
+        ))}
+      </div>
 
       {mediaError && (
-        <span className="text-xs text-amber-400 bg-amber-400/10 border border-amber-400/20 px-2 py-1 rounded-lg">
+        <span className="flex-shrink-0 text-xs text-amber-400 bg-amber-400/10 border border-amber-400/20 px-2 py-1 rounded-lg lg:w-full">
           {mediaError}
         </span>
       )}
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto lg:ml-0 lg:mt-auto lg:w-full flex flex-shrink-0 items-center justify-end lg:justify-center gap-3 lg:gap-4 lg:pt-3 lg:border-t lg:border-white/10">
+        <span className="hidden sm:flex lg:hidden items-center gap-1.5 text-xs text-[#6b7280]">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,.8)]" />
+          {activeCount} active
+        </span>
+        <div className="hidden sm:block lg:hidden w-px h-5 bg-white/10" />
         <button
           onClick={toggleMute}
           title={muted ? 'Unmute' : 'Mute'}
           className={`w-8 h-8 rounded-lg flex items-center justify-center transition ${
-            muted ? 'bg-rose-600/20 text-rose-400' : 'bg-[#1e2030] text-slate-400 hover:text-white'
+            muted ? 'bg-rose-600/20 text-rose-400' : 'bg-[#0d0e18] border border-white/10 text-[#7879a0] hover:text-[#e8e9f5]'
           }`}
         >
           {muted ? (
@@ -271,7 +362,7 @@ export default function VideoPanel({ socketId, roomId, clients }) {
           onClick={toggleVideo}
           title={hidden ? 'Show camera' : 'Hide camera'}
           className={`w-8 h-8 rounded-lg flex items-center justify-center transition ${
-            hidden ? 'bg-rose-600/20 text-rose-400' : 'bg-[#1e2030] text-slate-400 hover:text-white'
+            hidden ? 'bg-rose-600/20 text-rose-400' : 'bg-[#0d0e18] border border-white/10 text-[#7879a0] hover:text-[#e8e9f5]'
           }`}
         >
           {hidden ? (
@@ -285,6 +376,18 @@ export default function VideoPanel({ socketId, roomId, clients }) {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.069A1 1 0 0121 8.845v6.31a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
             </svg>
           )}
+        </button>
+
+        <div className="w-px h-5 bg-white/10 lg:hidden" />
+
+        <button
+          onClick={() => setCollapsed(true)}
+          title="Hide video panel"
+          className="lg:hidden w-8 h-8 rounded-lg flex items-center justify-center bg-[#0d0e18] border border-white/10 text-[#7879a0] hover:text-[#e8e9f5] transition"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+          </svg>
         </button>
       </div>
     </div>

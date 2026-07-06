@@ -16,7 +16,7 @@ const CollaborativeEditor = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-full flex items-center justify-center text-slate-500">
+      <div className="h-full flex items-center justify-center text-[#6b7280]">
         <div className="flex flex-col items-center gap-3">
           <svg className="w-6 h-6 animate-spin text-indigo-500" fill="none" viewBox="0 0 24 24">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
@@ -98,8 +98,10 @@ export default function RoomPage() {
   const [messages, setMessages] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [aiMessages, setAiMessages] = useState([])
+  const [terminalHeight, setTerminalHeight] = useState(208)
 
   const activeTabRef = useRef('Code')
+  const outputRef = useRef(null)
 
   const prevClientsRef = useRef([])
 
@@ -204,6 +206,36 @@ export default function RoomPage() {
     }
   }, [code, language, input, roomId, username])
 
+  // Follow the newest output, like a real terminal
+  useEffect(() => {
+    if (outputRef.current) {
+      outputRef.current.scrollTop = outputRef.current.scrollHeight
+    }
+  }, [output])
+
+  // Drag the top edge to resize the terminal panel, VSCode-style
+  const startTerminalResize = useCallback((e) => {
+    e.preventDefault()
+    const startY = e.clientY
+    const startHeight = terminalHeight
+
+    function onMove(ev) {
+      const next = startHeight + (startY - ev.clientY)
+      setTerminalHeight(Math.min(560, Math.max(120, next)))
+    }
+    function onUp() {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+
+    document.body.style.cursor = 'row-resize'
+    document.body.style.userSelect = 'none'
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }, [terminalHeight])
+
   const handleLeave = useCallback(() => {
     const socket = getSocket()
     socket.emit('leave-room', { roomId })
@@ -226,14 +258,14 @@ export default function RoomPage() {
   // ── Full-screen connection loader ──
   if (connecting) {
     return (
-      <div className="min-h-screen bg-[#0f1117] flex flex-col items-center justify-center gap-4">
-        <div className="w-12 h-12 rounded-2xl bg-indigo-600 flex items-center justify-center">
+      <div className="min-h-screen bg-[#080910] flex flex-col items-center justify-center gap-4">
+        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-500 flex items-center justify-center shadow-[0_0_28px_rgba(99,102,241,.45)]">
           <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
           </svg>
         </div>
-        <p className="text-white font-semibold text-lg">DevSync</p>
-        <p className="text-slate-400 text-sm">Connecting to room…</p>
+        <p className="text-[#e8e9f5] font-semibold text-lg">DevSync</p>
+        <p className="text-[#6b7280] text-sm">Connecting to room…</p>
         <svg className="w-5 h-5 animate-spin text-indigo-400 mt-2" fill="none" viewBox="0 0 24 24">
           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
@@ -243,28 +275,28 @@ export default function RoomPage() {
   }
 
   const sidebar = (
-    <aside className="w-60 flex-shrink-0 bg-[#13151f] border-r border-[#2d3148] flex flex-col h-full">
+    <aside className="w-60 flex-shrink-0 bg-[#0c0d16] border-r border-white/10 flex flex-col h-full">
       {/* Logo */}
-      <div className="px-5 py-4 border-b border-[#2d3148]">
+      <div className="px-5 py-4 border-b border-white/10">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center flex-shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 flex items-center justify-center flex-shrink-0">
             <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
             </svg>
           </div>
-          <span className="text-white font-bold text-base tracking-tight">DevSync</span>
+          <span className="text-[#e8e9f5] font-bold text-base tracking-tight">DevSync</span>
         </div>
 
         <button
           onClick={copyRoomId}
           title="Click to copy full Room ID"
-          className="mt-3 w-full flex items-center gap-2 bg-[#0f1117] border border-[#2d3148] rounded-lg px-3 py-1.5 hover:border-indigo-500 transition group"
+          className="mt-3 w-full flex items-center gap-2 bg-[#080910] border border-white/10 rounded-lg px-3 py-1.5 hover:border-indigo-500 transition group"
         >
-          <span className="text-slate-500 text-[10px] font-semibold uppercase tracking-wider">Room</span>
-          <span className="text-slate-300 text-xs font-mono truncate flex-1 text-left">
+          <span className="text-[#6b7280] text-[10px] font-semibold uppercase tracking-wider">Room</span>
+          <span className="text-[#c8cce0] text-xs font-mono truncate flex-1 text-left">
             {roomId?.slice(0, 8)}…
           </span>
-          <svg className="w-3 h-3 text-slate-500 group-hover:text-indigo-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="w-3 h-3 text-[#6b7280] group-hover:text-indigo-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
           </svg>
         </button>
@@ -272,7 +304,7 @@ export default function RoomPage() {
 
       {/* Participants */}
       <div className="px-4 pt-4 pb-2">
-        <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-3">
+        <p className="text-[10px] font-semibold uppercase tracking-widest text-[#6b7280] mb-3">
           Participants ({clients.length})
         </p>
         <ul className="space-y-2 max-h-44 overflow-y-auto pr-1">
@@ -281,7 +313,7 @@ export default function RoomPage() {
               <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0 ${avatarColor(client.socketId)}`}>
                 {getInitials(client.username)}
               </div>
-              <span className="text-slate-300 text-sm truncate flex-1">
+              <span className="text-[#c8cce0] text-sm truncate flex-1">
                 {client.username}{client.socketId === mySocketId ? ' (you)' : ''}
               </span>
               <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0" />
@@ -290,17 +322,17 @@ export default function RoomPage() {
         </ul>
       </div>
 
-      <div className="mx-4 my-3 h-px bg-[#2d3148]" />
+      <div className="mx-4 my-3 h-px bg-white/10" />
 
       {/* Language */}
       <div className="px-4 mb-4">
-        <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-2">
+        <label className="block text-[10px] font-semibold uppercase tracking-widest text-[#6b7280] mb-2">
           Language
         </label>
         <select
           value={language}
           onChange={(e) => setLanguage(e.target.value)}
-          className="w-full bg-[#0f1117] border border-[#2d3148] text-slate-300 text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-indigo-500 cursor-pointer"
+          className="w-full bg-[#080910] border border-white/10 text-[#c8cce0] text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-indigo-500 cursor-pointer"
         >
           {LANGUAGES.map((lang) => (
             <option key={lang.value} value={lang.value}>{lang.label}</option>
@@ -310,7 +342,7 @@ export default function RoomPage() {
 
       {/* Tabs */}
       <div className="px-4 mb-2">
-        <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-2">Workspace</p>
+        <p className="text-[10px] font-semibold uppercase tracking-widest text-[#6b7280] mb-2">Workspace</p>
       </div>
       <nav className="px-3 flex-1 space-y-1">
         {TABS.map((tab) => (
@@ -319,8 +351,8 @@ export default function RoomPage() {
             onClick={() => switchTab(tab)}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
               activeTab === tab
-                ? 'bg-indigo-600 text-white'
-                : 'text-slate-400 hover:bg-[#1e2030] hover:text-slate-200'
+                ? 'bg-gradient-to-br from-indigo-500 to-purple-600 text-white'
+                : 'text-[#7879a0] hover:bg-white/[.06] hover:text-[#e8e9f5]'
             }`}
           >
             {TAB_ICONS[tab]}
@@ -335,7 +367,7 @@ export default function RoomPage() {
       </nav>
 
       {/* Leave */}
-      <div className="p-4 border-t border-[#2d3148]">
+      <div className="p-4 border-t border-white/10">
         <button
           onClick={handleLeave}
           className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-600/10 hover:bg-rose-600/20 border border-rose-600/30 text-rose-400 hover:text-rose-300 rounded-xl text-sm font-medium transition"
@@ -350,14 +382,14 @@ export default function RoomPage() {
   )
 
   return (
-    <div className="flex h-screen bg-[#0f1117] overflow-hidden">
+    <div className="flex h-screen bg-[#080910] overflow-hidden">
       <Toaster
         position="top-right"
         toastOptions={{
           style: {
-            background: '#1e2030',
-            color: '#e2e8f0',
-            border: '1px solid #2d3148',
+            background: '#0d0e18',
+            color: '#e8e9f5',
+            border: '1px solid rgba(255,255,255,.1)',
             fontSize: '13px',
           },
         }}
@@ -378,12 +410,12 @@ export default function RoomPage() {
       )}
 
       {/* Main */}
-      <main className="flex-1 flex flex-col overflow-hidden min-w-0">
+      <main className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0">
         {/* Top bar */}
-        <div className="h-11 flex-shrink-0 border-b border-[#2d3148] flex items-center px-4 gap-3">
+        <div className="h-11 flex-shrink-0 border-b border-white/10 flex items-center px-4 gap-3">
           {/* Hamburger — mobile only */}
           <button
-            className="md:hidden text-slate-400 hover:text-white p-1"
+            className="md:hidden text-[#7879a0] hover:text-[#e8e9f5] p-1"
             onClick={() => setSidebarOpen(true)}
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -391,13 +423,13 @@ export default function RoomPage() {
             </svg>
           </button>
 
-          <span className="text-slate-400 text-sm hidden sm:block">
-            <span className="text-slate-600">Signed in as </span>
-            <span className="text-white font-medium">{username}</span>
+          <span className="text-[#7879a0] text-sm hidden sm:block">
+            <span className="text-[#4b4d63]">Signed in as </span>
+            <span className="text-[#e8e9f5] font-medium">{username}</span>
           </span>
 
           {/* Active tab label — mobile */}
-          <span className="text-white text-sm font-medium sm:hidden">{activeTab}</span>
+          <span className="text-[#e8e9f5] text-sm font-medium sm:hidden">{activeTab}</span>
 
           <span className={`ml-auto flex items-center gap-1.5 text-xs ${socketReady ? 'text-emerald-400' : 'text-amber-400'}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${socketReady ? 'bg-emerald-400' : 'bg-amber-400'}`} />
@@ -405,8 +437,9 @@ export default function RoomPage() {
           </span>
         </div>
 
-        {/* Tab content */}
-        <div className="flex-1 overflow-hidden">
+        {/* Tab content + video panel */}
+        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
+        <div className="flex-1 overflow-hidden min-w-0 min-h-0">
           <ErrorBoundary>
             {activeTab === 'Code' && (
               <div className="h-full flex flex-col">
@@ -420,9 +453,19 @@ export default function RoomPage() {
                 </div>
 
                 {/* Terminal panel */}
-                <div className="h-52 flex-shrink-0 border-t border-[#2d3148] bg-[#0d0f18] flex flex-col">
-                  <div className="flex items-center justify-between px-4 py-2 border-b border-[#2d3148] flex-shrink-0">
-                    <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-500">Terminal</span>
+                <div
+                  className="flex-shrink-0 flex flex-col min-h-0"
+                  style={{ height: terminalHeight }}
+                >
+                  {/* Drag handle — resize like VSCode's terminal */}
+                  <div
+                    onMouseDown={startTerminalResize}
+                    title="Drag to resize"
+                    className="h-1.5 flex-shrink-0 cursor-row-resize bg-white/10 hover:bg-indigo-500/50 transition-colors"
+                  />
+                  <div className="flex-1 min-h-0 flex flex-col bg-[#0c0d16]">
+                  <div className="flex items-center justify-between px-4 py-2 border-b border-white/10 flex-shrink-0">
+                    <span className="text-[10px] font-semibold uppercase tracking-widest text-[#6b7280]">Terminal</span>
                     <button
                       onClick={runCode}
                       disabled={isRunning}
@@ -447,29 +490,33 @@ export default function RoomPage() {
                     </button>
                   </div>
 
-                  <div className="flex flex-1 overflow-hidden">
+                  <div className="flex flex-1 min-h-0 overflow-hidden">
                     {/* Stdin */}
-                    <div className="flex flex-col w-1/3 border-r border-[#2d3148]">
-                      <span className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 border-b border-[#2d3148] flex-shrink-0">
+                    <div className="flex flex-col w-1/3 min-w-0 border-r border-white/10">
+                      <span className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-[#6b7280] border-b border-white/10 flex-shrink-0">
                         Stdin
                       </span>
                       <textarea
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         placeholder="Enter input..."
-                        className="flex-1 bg-transparent text-slate-300 text-xs font-mono px-3 py-2 resize-none focus:outline-none placeholder:text-slate-600"
+                        className="flex-1 min-h-0 bg-transparent text-[#c8cce0] text-xs font-mono px-3 py-2 resize-none focus:outline-none placeholder:text-[#4b4d63]"
                       />
                     </div>
 
                     {/* Output */}
-                    <div className="flex flex-col flex-1">
-                      <span className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 border-b border-[#2d3148] flex-shrink-0">
+                    <div className="flex flex-col flex-1 min-w-0">
+                      <span className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-[#6b7280] border-b border-white/10 flex-shrink-0">
                         Output
                       </span>
-                      <pre className="flex-1 overflow-auto text-xs font-mono px-3 py-2 text-slate-300 whitespace-pre-wrap break-words">
-                        {output || <span className="text-slate-600">Output will appear here…</span>}
+                      <pre
+                        ref={outputRef}
+                        className="flex-1 min-h-0 overflow-auto text-xs font-mono px-3 py-2 text-[#c8cce0] whitespace-pre-wrap break-words"
+                      >
+                        {output || <span className="text-[#4b4d63]">Output will appear here…</span>}
                       </pre>
                     </div>
+                  </div>
                   </div>
                 </div>
               </div>
@@ -489,12 +536,13 @@ export default function RoomPage() {
           </ErrorBoundary>
         </div>
 
-        {/* Video strip */}
+        {/* Video panel — bottom strip on mobile, right-docked column on large screens */}
         {mySocketId && (
           <ErrorBoundary>
             <VideoPanel socketId={mySocketId} clients={clients} roomId={roomId} />
           </ErrorBoundary>
         )}
+        </div>
       </main>
     </div>
   )
